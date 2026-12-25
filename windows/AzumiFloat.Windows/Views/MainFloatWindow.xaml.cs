@@ -20,11 +20,15 @@ public partial class MainFloatWindow : Window
     private readonly SyncClient _sync;
     private readonly WindowController _controller;
 
+    private static readonly string[] TagPalette = { "#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B" };
+
     private FloatMode _mode = FloatMode.Expanded;
     private TaskDto? _editingTask;
     private bool _suppressEditEvents;
     private bool _isExiting;
     private bool _hasPendingEditorSave;
+    private string _selectedQuickTagColor = TagPalette[0];
+    private DateTimeOffset _lastAutoDockedAtUtc = DateTimeOffset.MinValue;
     private readonly DispatcherTimer _editorSaveTimer;
 
     public MainFloatWindow(MainViewModel vm, SyncClient sync)
@@ -150,6 +154,15 @@ public partial class MainFloatWindow : Window
         }
 
         _controller.SetTopMost(settings.TopMost);
+
+        if (target == FloatMode.Docked)
+        {
+            _controller.ApplyToolAndNoActivateStyles(noActivate: true);
+        }
+        else
+        {
+            _controller.ActivateForEditing();
+        }
     }
 
     private void UpdateCompactWindowHeight()
@@ -165,6 +178,11 @@ public partial class MainFloatWindow : Window
         {
             Show();
             ApplyMode(FloatMode.Expanded);
+            return;
+        }
+
+        if (_mode == FloatMode.Docked && (DateTimeOffset.UtcNow - _lastAutoDockedAtUtc) < TimeSpan.FromMilliseconds(250))
+        {
             return;
         }
 
@@ -313,8 +331,87 @@ public partial class MainFloatWindow : Window
     }
 
     private void SwitchToCompact_Click(object sender, RoutedEventArgs e) => ApplyMode(FloatMode.Compact);
-    private void SwitchToDocked_Click(object sender, RoutedEventArgs e) => ApplyMode(FloatMode.Docked);
     private void SwitchToExpanded_Click(object sender, RoutedEventArgs e) => ApplyMode(FloatMode.Expanded);
+
+    private void ToggleQuickTagBar_Click(object sender, RoutedEventArgs e)
+    {
+        if (QuickTagBar.Visibility == Visibility.Visible)
+        {
+            QuickTagBar.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            RebuildQuickTagColors();
+            QuickTagBar.Visibility = Visibility.Visible;
+            QuickTagNameBox.Focus();
+            Keyboard.Focus(QuickTagNameBox);
+        }
+    }
+
+    private void RebuildQuickTagColors()
+    {
+        QuickTagColorsPanel.Children.Clear();
+        foreach (var hex in TagPalette)
+        {
+            var isSelected = string.Equals(hex, _selectedQuickTagColor, StringComparison.OrdinalIgnoreCase);
+            var ring = new Border
+            {
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(9),
+                BorderThickness = new Thickness(isSelected ? 1.5 : 0),
+                BorderBrush = BrushHelper.Get(ColorTokens.TextPrimary),
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = Cursors.Hand,
+                Child = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 11,
+                    Height = 11,
+                    Fill = BrushHelper.Get(hex),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            ring.MouseLeftButtonUp += (_, _) =>
+            {
+                _selectedQuickTagColor = hex;
+                RebuildQuickTagColors();
+            };
+            QuickTagColorsPanel.Children.Add(ring);
+        }
+    }
+
+    private void QuickTagNameBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CreateQuickTag();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            QuickTagBar.Visibility = Visibility.Collapsed;
+            e.Handled = true;
+        }
+    }
+
+    private void QuickTagCreate_Click(object sender, RoutedEventArgs e) => CreateQuickTag();
+
+    private void CreateQuickTag()
+    {
+        var name = QuickTagNameBox.Text?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        var created = _vm.CreateTag(name, _selectedQuickTagColor);
+        if (created is not null)
+        {
+            QuickTagNameBox.Text = string.Empty;
+            QuickTagBar.Visibility = Visibility.Collapsed;
+            if (EditorPanel.Visibility == Visibility.Visible)
+            {
+                RebuildEditTags();
+            }
+        }
+    }
 
     private void TagFilter_Click(object sender, RoutedEventArgs e)
     {
@@ -368,26 +465,6 @@ public partial class MainFloatWindow : Window
             ApplyMode(FloatMode.Expanded);
             OpenEditor(item.Model);
         }
-    }
-
-    private void CtxCyclePriority_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem mi && mi.CommandParameter is Guid id) _vm.CycleTaskPriority(id);
-    }
-
-    private void CtxSnooze30_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem mi && mi.CommandParameter is Guid id) _vm.SnoozeTask(id, 30);
-    }
-
-    private void CtxComplete_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem mi && mi.CommandParameter is Guid id) _vm.ToggleComplete(id);
-    }
-
-    private void CtxDelete_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem mi && mi.CommandParameter is Guid id) _vm.DeleteTask(id);
     }
 
     private void ToggleCompleted_Click(object sender, RoutedEventArgs e) =>
@@ -589,13 +666,17 @@ public partial class MainFloatWindow : Window
 
     private void CreateAndAttachTag()
     {
-        var palette = new[] { "#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B" };
-        var color = palette[_vm.AllTags.Count % palette.Length];
-        var created = _vm.CreateTag(NewTagNameBox.Text, color);
+        var name = NewTagNameBox.Text?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        var color = TagPalette[_vm.AllTags.Count % TagPalette.Length];
+        var created = _vm.CreateTag(name, color);
         if (created is not null && _editingTask is not null)
         {
             NewTagNameBox.Text = string.Empty;
-            _editingTask.TagIds.Add(created.Id);
+            if (!_editingTask.TagIds.Contains(created.Id))
+            {
+                _editingTask.TagIds.Add(created.Id);
+            }
             _vm.SaveTaskEdits(_editingTask);
             RebuildEditTags();
         }
@@ -644,7 +725,6 @@ public partial class MainFloatWindow : Window
         var s = _vm.Settings;
         SetTopMostBox.IsChecked = s.TopMost;
         SetAutostartBox.IsChecked = AutostartService.IsEnabled();
-        SetAutoHideBlurBox.IsChecked = s.AutoHideOnBlur;
         SetAutoHideFsBox.IsChecked = s.AutoHideOnFullscreen;
         OpacitySlider.Value = Math.Clamp(s.Opacity, 0.7, 1.0);
         OpacityLabel.Text = $"透明度 {(int)Math.Round(OpacitySlider.Value * 100)}%";
@@ -665,7 +745,6 @@ public partial class MainFloatWindow : Window
     {
         var s = _vm.Settings;
         s.TopMost = SetTopMostBox.IsChecked == true;
-        s.AutoHideOnBlur = SetAutoHideBlurBox.IsChecked == true;
         s.AutoHideOnFullscreen = SetAutoHideFsBox.IsChecked == true;
         s.RepeatOverdueReminders = SetRepeatRemindBox.IsChecked == true;
         s.ForceExpandOnReminder = SetForceExpandBox.IsChecked == true;
@@ -731,8 +810,11 @@ public partial class MainFloatWindow : Window
     private void Window_Deactivated(object sender, EventArgs e)
     {
         FlushPendingEditorSave();
-        if (_vm.Settings.AutoHideOnBlur && _mode == FloatMode.Expanded && SettingsPanel.Visibility != Visibility.Visible)
+        if (_mode != FloatMode.Docked && !_isExiting)
         {
+            QuickTagBar.Visibility = Visibility.Collapsed;
+            CloseOverlays();
+            _lastAutoDockedAtUtc = DateTimeOffset.UtcNow;
             ApplyMode(FloatMode.Docked);
         }
     }

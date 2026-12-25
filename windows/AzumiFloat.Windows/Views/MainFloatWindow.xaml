@@ -78,11 +78,6 @@
                                 FontSize="11"
                                 ToolTip="切换紧凑模式"
                                 Click="SwitchToCompact_Click" />
-                        <Button Content="收纳"
-                                Style="{StaticResource IconBtn}"
-                                FontSize="11"
-                                ToolTip="收纳至屏幕边缘"
-                                Click="SwitchToDocked_Click" />
                         <Button x:Name="SettingsBtn"
                                 Content="⚙"
                                 Style="{StaticResource IconBtn}"
@@ -92,44 +87,110 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Tag Filter Bar -->
-                <ScrollViewer Grid.Row="1"
-                              HorizontalScrollBarVisibility="Hidden"
-                              VerticalScrollBarVisibility="Disabled"
-                              Margin="10,0,10,6">
-                    <ItemsControl ItemsSource="{Binding FilterTags}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Margin="0,0,5,0"
-                                        Style="{StaticResource BareBtn}"
-                                        Click="TagFilter_Click"
-                                        Tag="{Binding}">
-                                    <Border Background="{Binding BackgroundBrush}"
-                                            BorderBrush="{Binding BorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="6"
-                                            Padding="8,3">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Ellipse Width="6" Height="6"
-                                                     Fill="{Binding DotBrush}"
-                                                     Margin="0,0,5,0"
-                                                     VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding Name}"
-                                                       Foreground="{Binding ForegroundBrush}"
-                                                       FontSize="11"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Border>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <!-- Tag Filter Bar + Inline Quick Tag Creator -->
+                <StackPanel Grid.Row="1" Margin="10,0,10,6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer Grid.Column="0"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding FilterTags}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Margin="0,0,5,0"
+                                                Style="{StaticResource BareBtn}"
+                                                Click="TagFilter_Click"
+                                                Tag="{Binding}">
+                                            <Border Background="{Binding BackgroundBrush}"
+                                                    BorderBrush="{Binding BorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8,3">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="6" Height="6"
+                                                             Fill="{Binding DotBrush}"
+                                                             Margin="0,0,5,0"
+                                                             VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Name}"
+                                                               Foreground="{Binding ForegroundBrush}"
+                                                               FontSize="11"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <Button Grid.Column="1"
+                                Content="＋ 标签"
+                                Style="{StaticResource IconBtn}"
+                                FontSize="11"
+                                Padding="6,3"
+                                Margin="4,0,0,0"
+                                ToolTip="新建标签"
+                                Click="ToggleQuickTagBar_Click" />
+                    </Grid>
+
+                    <Border x:Name="QuickTagBar"
+                            Visibility="Collapsed"
+                            Background="{StaticResource BgSecondaryBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Padding="8,6"
+                            Margin="0,6,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" Margin="0,0,6,0">
+                                    <TextBox x:Name="QuickTagNameBox"
+                                             Style="{StaticResource DarkTextBox}"
+                                             FontSize="12"
+                                             Padding="6,4"
+                                             KeyDown="QuickTagNameBox_KeyDown" />
+                                    <TextBlock Text="输入标签名，回车创建"
+                                               Foreground="#6F7682"
+                                               FontSize="11.5"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=QuickTagNameBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <Button Grid.Column="1"
+                                        Content="创建"
+                                        Style="{StaticResource FlatBtn}"
+                                        FontSize="11"
+                                        Padding="10,4"
+                                        Click="QuickTagCreate_Click" />
+                            </Grid>
+                            <StackPanel x:Name="QuickTagColorsPanel"
+                                        Orientation="Horizontal"
+                                        Margin="2,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
                 <!-- Main Scrollable Task List -->
                 <ScrollViewer x:Name="TaskListPanel"
@@ -160,15 +221,6 @@
                                             Cursor="Hand"
                                             MouseLeftButtonUp="TaskRow_MouseLeftButtonUp"
                                             Tag="{Binding}">
-                                        <Border.ContextMenu>
-                                            <ContextMenu Background="#22252A" Foreground="#E1E4EA" BorderBrush="#30343B">
-                                                <MenuItem Header="切换优先级" Click="CtxCyclePriority_Click" CommandParameter="{Binding Id}" />
-                                                <MenuItem Header="稍后 30 分钟提醒" Click="CtxSnooze30_Click" CommandParameter="{Binding Id}" />
-                                                <MenuItem Header="标记完成" Click="CtxComplete_Click" CommandParameter="{Binding Id}" />
-                                                <Separator />
-                                                <MenuItem Header="删除任务" Click="CtxDelete_Click" CommandParameter="{Binding Id}" />
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="8" />
@@ -362,7 +414,26 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox x:Name="NewTagNameBox" Style="{StaticResource DarkTextBox}" FontSize="12" Margin="0,0,6,0" KeyDown="NewTagNameBox_KeyDown" />
+                                <Grid Grid.Column="0" Margin="0,0,6,0">
+                                    <TextBox x:Name="NewTagNameBox" Style="{StaticResource DarkTextBox}" FontSize="12" KeyDown="NewTagNameBox_KeyDown" />
+                                    <TextBlock Text="输入新标签名"
+                                               Foreground="#6F7682"
+                                               FontSize="11.5"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=NewTagNameBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
                                 <Button Grid.Column="1" Content="+ 新标签" Style="{StaticResource FlatBtn}" FontSize="11.5" Click="AddTagBtn_Click" />
                             </Grid>
 
@@ -414,7 +485,6 @@
                             <TextBlock Text="浮窗行为" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,2,0,6" />
                             <CheckBox x:Name="SetTopMostBox" Content="窗口置顶" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,6" Click="SettingCheck_Click" />
                             <CheckBox x:Name="SetAutostartBox" Content="开机自启动（静默进入）" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,6" Click="SettingAutostart_Click" />
-                            <CheckBox x:Name="SetAutoHideBlurBox" Content="失焦后自动收纳到边缘" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,6" Click="SettingCheck_Click" />
                             <CheckBox x:Name="SetAutoHideFsBox" Content="全屏应用/游戏时自动隐藏" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,6" Click="SettingCheck_Click" />
 
                             <TextBlock x:Name="OpacityLabel" Text="透明度 96%" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,4,0,2" />
@@ -561,7 +631,6 @@
                                VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="展开" Style="{StaticResource IconBtn}" FontSize="11" Padding="5,2" Click="SwitchToExpanded_Click" />
-                        <Button Content="收纳" Style="{StaticResource IconBtn}" FontSize="11" Padding="5,2" Click="SwitchToDocked_Click" />
                     </StackPanel>
                 </Grid>
 

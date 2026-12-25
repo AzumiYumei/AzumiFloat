@@ -8,7 +8,10 @@ import android.graphics.PixelFormat
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -51,6 +54,7 @@ import kotlin.math.roundToInt
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var app: AzumiFloatApp
+    private var containerView: FrameLayout? = null
     private var composeView: ComposeView? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
@@ -104,7 +108,7 @@ class OverlayService : Service() {
                 (metrics.widthPixels * 0.9f).roundToInt(),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.CENTER
@@ -130,7 +134,7 @@ class OverlayService : Service() {
         if (expand) app.prefs.hasPendingReminder = false
         val lp = createLayoutParams(expand)
         layoutParams = lp
-        composeView?.let { windowManager.updateViewLayout(it, lp) }
+        containerView?.let { windowManager.updateViewLayout(it, lp) }
     }
 
     private fun attachOverlay() {
@@ -138,6 +142,27 @@ class OverlayService : Service() {
         lifecycleOwner = owner
         val lp = createLayoutParams(expanded = false)
         layoutParams = lp
+
+        val root = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (isExpanded && ev.action == MotionEvent.ACTION_OUTSIDE) {
+                    setExpandedState(false)
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (isExpanded && event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    setExpandedState(false)
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }
+        root.setViewTreeLifecycleOwner(owner)
+        root.setViewTreeViewModelStoreOwner(owner)
+        root.setViewTreeSavedStateRegistryOwner(owner)
 
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(owner)
@@ -220,14 +245,17 @@ class OverlayService : Service() {
             }
         }
 
+        root.addView(view)
         composeView = view
-        windowManager.addView(view, lp)
+        containerView = root
+        windowManager.addView(root, lp)
     }
 
     override fun onDestroy() {
-        composeView?.let {
+        containerView?.let {
             runCatching { windowManager.removeView(it) }
         }
+        containerView = null
         composeView = null
         lifecycleOwner?.onDestroy()
         lifecycleOwner = null

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -83,6 +84,10 @@ fun TodoScreen(
     var quickAddPriority by remember { mutableIntStateOf(2) }
     var showCompleted by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showQuickTagBar by remember { mutableStateOf(false) }
+    var quickTagName by remember { mutableStateOf("") }
+    val tagPalette = remember { listOf("#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B") }
+    var quickTagColor by remember { mutableStateOf(tagPalette.first()) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var undoTaskId by remember { mutableStateOf<String?>(null) }
     var undoTitle by remember { mutableStateOf("") }
@@ -142,11 +147,6 @@ fun TodoScreen(
             }) {
                 Text("设置", color = AzumiColors.TextSecondary, fontSize = 12.sp)
             }
-            if (isOverlayMode) {
-                TextButton(onClick = onCollapseOverlay) {
-                    Text("收纳", color = AzumiColors.TextSecondary, fontSize = 12.sp)
-                }
-            }
         }
 
         // Overlay permission hint (only in main app)
@@ -192,7 +192,7 @@ fun TodoScreen(
                     }
                 },
                 onCreateTag = { name, color ->
-                    scope.launch { app.repository.createTag(name, color) }
+                    app.repository.createTag(name, color)
                 },
                 onDelete = {
                     scope.launch {
@@ -204,13 +204,14 @@ fun TodoScreen(
             return@Column
         }
 
-        // Tag Filter Bar
+        // Tag Filter Bar + Inline Quick Tag Creator
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(bottom = if (showQuickTagBar) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             TagChip(
                 name = "全部",
@@ -225,6 +226,83 @@ fun TodoScreen(
                     selected = selectedTagId == tag.id,
                     onClick = { selectedTagId = if (selectedTagId == tag.id) null else tag.id }
                 )
+            }
+            Text(
+                text = "＋ 标签",
+                color = AzumiColors.TextSecondary,
+                fontSize = 11.5.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(AzumiColors.BgSecondary)
+                    .border(1.dp, AzumiColors.Border, RoundedCornerShape(6.dp))
+                    .clickable { showQuickTagBar = !showQuickTagBar }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            )
+        }
+
+        if (showQuickTagBar) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AzumiColors.BgSecondary)
+                    .border(1.dp, AzumiColors.Border, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        DarkInputBox(
+                            value = quickTagName,
+                            onValueChange = { quickTagName = it },
+                            placeholder = "输入标签名",
+                            onDone = {
+                                val clean = quickTagName.trim()
+                                if (clean.isNotEmpty()) {
+                                    scope.launch { app.repository.createTag(clean, quickTagColor) }
+                                    quickTagName = ""
+                                    showQuickTagBar = false
+                                }
+                            }
+                        )
+                    }
+                    PresetChip("创建") {
+                        val clean = quickTagName.trim()
+                        if (clean.isNotEmpty()) {
+                            scope.launch { app.repository.createTag(clean, quickTagColor) }
+                            quickTagName = ""
+                            showQuickTagBar = false
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tagPalette.forEach { hex ->
+                        val selected = hex == quickTagColor
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) AzumiColors.TextPrimary else AzumiColors.BgSecondary,
+                                    shape = CircleShape
+                                )
+                                .clickable { quickTagColor = hex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .clip(CircleShape)
+                                    .background(AzumiColors.parseHex(hex))
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -548,9 +626,10 @@ private fun TaskEditorInlinePanel(
     assignedTagIds: List<String>,
     onBack: () -> Unit,
     onSave: (String, Int, Long?, List<String>, String?) -> Unit,
-    onCreateTag: (String, String) -> Unit,
+    onCreateTag: suspend (String, String) -> TagEntity,
     onDelete: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes ?: "") }
     var priority by remember(task.id) { mutableIntStateOf(task.priority) }
@@ -561,6 +640,7 @@ private fun TaskEditorInlinePanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -623,14 +703,34 @@ private fun TaskEditorInlinePanel(
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f)) {
-                DarkInputBox(newTagName, { newTagName = it }, "新建标签名")
+                DarkInputBox(
+                    value = newTagName,
+                    onValueChange = { newTagName = it },
+                    placeholder = "新建标签名",
+                    onDone = {
+                        val clean = newTagName.trim()
+                        if (clean.isNotEmpty()) {
+                            val palette = listOf("#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B")
+                            val color = palette[allTags.size % palette.size]
+                            newTagName = ""
+                            scope.launch {
+                                val created = onCreateTag(clean, color)
+                                selectedTags = selectedTags + created.id
+                            }
+                        }
+                    }
+                )
             }
             PresetChip("＋标签") {
                 val clean = newTagName.trim()
                 if (clean.isNotEmpty()) {
-                    val palette = listOf("#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8")
-                    onCreateTag(clean, palette[allTags.size % palette.size])
+                    val palette = listOf("#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B")
+                    val color = palette[allTags.size % palette.size]
                     newTagName = ""
+                    scope.launch {
+                        val created = onCreateTag(clean, color)
+                        selectedTags = selectedTags + created.id
+                    }
                 }
             }
         }
@@ -668,7 +768,13 @@ private fun PresetChip(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DarkInputBox(value: String, onValueChange: (String) -> Unit, placeholder: String, isPassword: Boolean = false) {
+private fun DarkInputBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean = false,
+    onDone: (() -> Unit)? = null
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -685,6 +791,8 @@ private fun DarkInputBox(value: String, onValueChange: (String) -> Unit, placeho
             singleLine = true,
             cursorBrush = SolidColor(AzumiColors.TextPrimary),
             visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             modifier = Modifier.fillMaxWidth()
         )
     }
