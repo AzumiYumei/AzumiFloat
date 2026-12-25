@@ -22,7 +22,7 @@ public sealed class TrayIconService : IDisposable
 
     public TrayIconService(bool initialTopMost, bool initialAutostart)
     {
-        _icon = CreateMinimalIcon();
+        _icon = LoadAppIcon();
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("展开浮窗", null, (_, _) => ToggleExpandRequested?.Invoke());
@@ -66,6 +66,32 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon.Text = incompleteCount > 0
             ? $"Azumi Float · {incompleteCount} 项未完成"
             : "Azumi Float · 全部已完成";
+    }
+
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            var info = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+            if (info?.Stream is not null)
+            {
+                using var stream = info.Stream;
+                return new Icon(stream, new Size(32, 32));
+            }
+        }
+        catch { }
+
+        try
+        {
+            if (!string.IsNullOrEmpty(Environment.ProcessPath))
+            {
+                var extracted = Icon.ExtractAssociatedIcon(Environment.ProcessPath);
+                if (extracted is not null) return extracted;
+            }
+        }
+        catch { }
+
+        return CreateMinimalIcon();
     }
 
     private static Icon CreateMinimalIcon()
