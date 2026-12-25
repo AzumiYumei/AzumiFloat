@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.AzumiFloat" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#17191C</item>
+        <item name="android:statusBarColor">#17191C</item>
+        <item name="android:navigationBarColor">#17191C</item>
+    </style>
+</resources>

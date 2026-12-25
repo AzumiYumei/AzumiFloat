@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Azumi Float</string>
+    <string name="widget_name">Azumi 待办</string>
+    <string name="widget_empty">暂无未完成待办</string>
+</resources>

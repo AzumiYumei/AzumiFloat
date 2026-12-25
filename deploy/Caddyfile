@@ -1,0 +1,4 @@
+{$DOMAIN:80} {
+    encode gzip zstd
+    reverse_proxy server:5080
+}

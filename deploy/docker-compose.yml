@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-azumi_float}
+      POSTGRES_USER: ${POSTGRES_USER:-azumi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-azumi} -d ${POSTGRES_DB:-azumi_float}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:5080
+      Database__Provider: Postgres
+      Database__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB:-azumi_float};Username=${POSTGRES_USER:-azumi};Password=${POSTGRES_PASSWORD}
+      Jwt__Secret: ${JWT_SECRET:?Please set JWT_SECRET (min 32 chars) in .env}
+      Jwt__Issuer: AzumiFloat
+      Jwt__Audience: AzumiFloatClients
+      Jwt__AccessTokenMinutes: 60
+      Jwt__RefreshTokenDays: 30
+    expose:
+      - "5080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
