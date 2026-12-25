@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Run .NET tests
+        run: dotnet test tests/AzumiFloat.Tests/AzumiFloat.Tests.csproj -c Release
+
+      - name: Publish Windows client (win-x64)
+        run: dotnet publish windows/AzumiFloat.Windows/AzumiFloat.Windows.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+
+      - name: Archive Windows package
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          Compress-Archive -Path "publish/win-x64/*" -DestinationPath "AzumiFloat-$tag-win-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          path: AzumiFloat-*-win-x64.zip
+
+  build-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Run .NET tests
+        run: dotnet test tests/AzumiFloat.Tests/AzumiFloat.Tests.csproj -c Release
+
+      - name: Publish sync server
+        run: dotnet publish backend/AzumiFloat.Server/AzumiFloat.Server.csproj -c Release -o publish/server
+
+      - name: Archive server package
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
+          cd publish && zip -r "../AzumiFloat-Server-${TAG}-portable.zip" server
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-package
+          path: AzumiFloat-Server-*-portable.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Test and build Android Release APK
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+      - name: Copy release APK
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
+          cp android/app/build/outputs/apk/release/app-release.apk "AzumiFloat-${TAG}-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-package
+          path: AzumiFloat-*-android.apk
+
+  release:
+    needs: [build-windows, build-server, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Azumi Float ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/**/*
+          body: |
+            ## Azumi Float ${{ inputs.tag || github.ref_name }}
+
+            极简跨平台常驻浮窗式 TodoList，支持 Windows 桌面三态浮窗、Android 系统悬浮窗与 ASP.NET Core 实时同步后端。
+
+            ### 附件说明
+            - `AzumiFloat-*-win-x64.zip`：Windows 64 位客户端（框架依赖版，需安装 .NET 9 Desktop Runtime）
+            - `AzumiFloat-*-android.apk`：Android 安装包（安装后请在系统设置中开启悬浮窗、通知/精确闹钟与电池优化白名单权限）
+            - `AzumiFloat-Server-*-portable.zip`：ASP.NET Core 9 同步服务端构建包（也可使用仓库 `deploy/docker-compose.yml` 部署）
