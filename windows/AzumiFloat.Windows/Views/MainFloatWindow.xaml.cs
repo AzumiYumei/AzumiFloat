@@ -49,14 +49,14 @@ public partial class MainFloatWindow : Window
         _controller.SetTopMost(settings.TopMost);
 
         var work = SystemParameters.WorkArea;
-        if (double.IsNaN(settings.ExpandedLeft) || settings.ExpandedLeft < -5000)
+        if (settings.ExpandedLeft is not { } savedLeft || !double.IsFinite(savedLeft) || savedLeft < -5000)
         {
             Left = work.Right - settings.ExpandedWidth - 18;
             Top = Math.Max(work.Top + 40, settings.ExpandedTop);
         }
         else
         {
-            Left = settings.ExpandedLeft;
+            Left = savedLeft;
             Top = settings.ExpandedTop;
         }
 
@@ -86,11 +86,13 @@ public partial class MainFloatWindow : Window
                 Height = Math.Clamp(settings.ExpandedHeight, 320, 900);
                 if (settings.DockSide == "Left")
                 {
-                    Left = Math.Max(work.Left + 8, settings.ExpandedLeft);
+                    var leftVal = settings.ExpandedLeft is { } l && double.IsFinite(l) ? l : work.Left + 8;
+                    Left = Math.Max(work.Left + 8, leftVal);
                 }
                 else
                 {
-                    Left = Math.Min(work.Right - Width - 8, double.IsNaN(settings.ExpandedLeft) ? work.Right - Width - 16 : settings.ExpandedLeft);
+                    var rightVal = settings.ExpandedLeft is { } r && double.IsFinite(r) ? r : work.Right - Width - 16;
+                    Left = Math.Min(work.Right - Width - 8, rightVal);
                 }
                 _vm.HasPendingReminder = false;
                 break;

@@ -27,7 +27,7 @@ public sealed class LocalAppSettings
     public string ServerUrl { get; set; } = "http://localhost:5080";
     public string DeviceId { get; set; } = $"win-{Environment.MachineName}-{Guid.NewGuid():N}".Substring(0, Math.Min(32, $"win-{Environment.MachineName}-{Guid.NewGuid():N}".Length));
     public string? Username { get; set; }
-    public double ExpandedLeft { get; set; } = double.NaN;
+    public double? ExpandedLeft { get; set; } = null;
     public double ExpandedTop { get; set; } = 90;
     public double ExpandedWidth { get; set; } = 360;
     public double ExpandedHeight { get; set; } = 560;
@@ -495,8 +495,21 @@ public sealed class LocalDatabase : IDisposable
         }
     }
 
-    public void SaveSettings(LocalAppSettings settings) =>
+    public void SaveSettings(LocalAppSettings settings)
+    {
+        if (settings.ExpandedLeft.HasValue && !double.IsFinite(settings.ExpandedLeft.Value))
+            settings.ExpandedLeft = null;
+        if (!double.IsFinite(settings.ExpandedTop))
+            settings.ExpandedTop = 90;
+        if (!double.IsFinite(settings.ExpandedWidth))
+            settings.ExpandedWidth = 360;
+        if (!double.IsFinite(settings.ExpandedHeight))
+            settings.ExpandedHeight = 560;
+        if (!double.IsFinite(settings.Opacity))
+            settings.Opacity = 0.96;
+
         SetMeta("app_settings", JsonSerializer.Serialize(settings, _json));
+    }
 
     public void Dispose()
     {
