@@ -2,7 +2,10 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using AzumiFloat.Shared.Models;
 using AzumiFloat.Windows.Data;
 using AzumiFloat.Windows.Services;
@@ -21,7 +24,8 @@ public partial class MainFloatWindow : Window
     private TaskDto? _editingTask;
     private bool _suppressEditEvents;
     private bool _isExiting;
-    private System.Windows.Point _dockMouseDownScreen;
+    private bool _hasPendingEditorSave;
+    private readonly DispatcherTimer _editorSaveTimer;
 
     public MainFloatWindow(MainViewModel vm, SyncClient sync)
     {
@@ -38,6 +42,17 @@ public partial class MainFloatWindow : Window
         _controller.ToggleHotkeyPressed += ToggleExpandedFromExternal;
         _controller.QuickAddHotkeyPressed += FocusQuickAddFromExternal;
         _controller.PositionChanged += OnWindowPositionChanged;
+
+        _editorSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _editorSaveTimer.Tick += (_, _) => FlushPendingEditorSave();
+
+        _vm.CountOrStateChanged += () =>
+        {
+            if (_mode == FloatMode.Compact && IsLoaded)
+            {
+                UpdateCompactWindowHeight();
+            }
+        };
 
         Loaded += OnWindowLoaded;
     }
@@ -69,10 +84,14 @@ public partial class MainFloatWindow : Window
 
     public void ApplyMode(FloatMode target, bool persist = true)
     {
+        var prevMode = _mode;
         _mode = target;
         ExpandedRoot.Visibility = target == FloatMode.Expanded ? Visibility.Visible : Visibility.Collapsed;
         CompactRoot.Visibility = target == FloatMode.Compact ? Visibility.Visible : Visibility.Collapsed;
         DockedRoot.Visibility = target == FloatMode.Docked ? Visibility.Visible : Visibility.Collapsed;
+
+        // Enable border resizing only in Expanded mode (window stays borderless)
+        ResizeMode = target == FloatMode.Expanded ? ResizeMode.CanResize : ResizeMode.NoResize;
 
         var settings = _vm.Settings;
         var work = _controller.GetCurrentMonitorWorkAreaDip();
@@ -84,7 +103,15 @@ public partial class MainFloatWindow : Window
                 MinHeight = 320;
                 Width = Math.Clamp(settings.ExpandedWidth, 290, 560);
                 Height = Math.Clamp(settings.ExpandedHeight, 320, 900);
-                if (settings.DockSide == "Left")
+                if (prevMode == FloatMode.Docked)
+                {
+                    // Anchor next to the docked edge pill
+                    Left = settings.DockSide == "Left"
+                        ? work.Left + 10
+                        : work.Right - Width - 10;
+                    Top = Math.Clamp(Top, work.Top + 8, Math.Max(work.Top + 8, work.Bottom - Height - 8));
+                }
+                else if (settings.DockSide == "Left")
                 {
                     var leftVal = settings.ExpandedLeft is { } l && double.IsFinite(l) ? l : work.Left + 8;
                     Left = Math.Max(work.Left + 8, leftVal);
@@ -99,14 +126,14 @@ public partial class MainFloatWindow : Window
 
             case FloatMode.Compact:
                 MinWidth = 220;
-                MinHeight = 120;
+                MinHeight = 96;
                 Width = 250;
-                var compactCount = Math.Clamp(settings.CompactTaskCount, 1, 3);
-                Height = 58 + Math.Max(1, Math.Min(compactCount, _vm.CompactTasks.Count)) * 48;
+                UpdateCompactWindowHeight();
                 Left = settings.DockSide == "Left" ? work.Left + 10 : work.Right - Width - 10;
                 break;
 
             case FloatMode.Docked:
+                FlushPendingEditorSave();
                 MinWidth = 36;
                 MinHeight = 76;
                 Width = 40;
@@ -123,6 +150,13 @@ public partial class MainFloatWindow : Window
         }
 
         _controller.SetTopMost(settings.TopMost);
+    }
+
+    private void UpdateCompactWindowHeight()
+    {
+        var compactCount = Math.Clamp(_vm.Settings.CompactTaskCount, 1, 3);
+        var visibleRows = Math.Max(1, Math.Min(compactCount, _vm.CompactTasks.Count));
+        Height = 58 + visibleRows * 48;
     }
 
     public void ToggleExpandedFromExternal()
@@ -201,9 +235,39 @@ public partial class MainFloatWindow : Window
         _vm.SaveSettings(s);
     }
 
+    private static bool IsInsideAncestor<T>(object? source) where T : DependencyObject
+    {
+        var current = source as DependencyObject;
+        while (current is not null)
+        {
+            if (current is T) return true;
+            current = current is Visual || current is System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideAncestor<TextBoxBase>(e.OriginalSource) || IsInsideAncestor<PasswordBox>(e.OriginalSource))
+        {
+            _controller.EnsureActivatedForInput();
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && (EditorPanel.Visibility == Visibility.Visible || SettingsPanel.Visibility == Visibility.Visible))
+        {
+            CloseOverlays();
+            e.Handled = true;
+        }
+    }
+
     private void DragHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed && e.Source is not Button)
+        if (e.LeftButton == MouseButtonState.Pressed && !IsInsideAncestor<Button>(e.OriginalSource))
         {
             DragMove();
             _controller.SnapToMonitorEdges(persist: true);
@@ -212,26 +276,32 @@ public partial class MainFloatWindow : Window
 
     private void DockedPill_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        _dockMouseDownScreen = PointToScreen(e.GetPosition(this));
-        if (e.LeftButton == MouseButtonState.Pressed)
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+
+        var startLeft = Left;
+        var startTop = Top;
+
+        try
         {
             DragMove();
         }
-    }
+        catch (InvalidOperationException)
+        {
+            // Ignore if left mouse button was already released
+        }
 
-    private void DockedPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        var upScreen = PointToScreen(e.GetPosition(this));
-        var moved = (upScreen - _dockMouseDownScreen).Length;
-        var side = _controller.SnapToMonitorEdges(persist: true);
-        var s = _vm.Settings;
-        s.DockSide = side;
-        _vm.SaveSettings(s);
-
+        var moved = Math.Abs(Left - startLeft) + Math.Abs(Top - startTop);
         if (moved < 6)
         {
             ApplyMode(FloatMode.Expanded);
+            return;
         }
+
+        var side = _controller.SnapToMonitorEdges(persist: false);
+        var s = _vm.Settings;
+        s.DockSide = side;
+        s.ExpandedTop = Top;
+        _vm.SaveSettings(s);
     }
 
     private void TopMostBtn_Click(object sender, RoutedEventArgs e)
@@ -283,8 +353,19 @@ public partial class MainFloatWindow : Window
 
     private void TaskRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (IsInsideAncestor<Button>(e.OriginalSource)) return;
         if (sender is Border border && border.Tag is TaskItemVm item)
         {
+            OpenEditor(item.Model);
+        }
+    }
+
+    private void CompactTaskRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideAncestor<Button>(e.OriginalSource)) return;
+        if (sender is Border border && border.Tag is TaskItemVm item)
+        {
+            ApplyMode(FloatMode.Expanded);
             OpenEditor(item.Model);
         }
     }
@@ -355,10 +436,26 @@ public partial class MainFloatWindow : Window
 
     private void CloseOverlays()
     {
+        FlushPendingEditorSave();
         _editingTask = null;
         EditorPanel.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Collapsed;
         TaskListPanel.Visibility = Visibility.Visible;
+    }
+
+    private void FlushPendingEditorSave()
+    {
+        _editorSaveTimer.Stop();
+        if (!_hasPendingEditorSave || _editingTask is null) return;
+        _hasPendingEditorSave = false;
+        _vm.SaveTaskEdits(_editingTask, debounced: true);
+    }
+
+    private void ScheduleEditorSave()
+    {
+        _hasPendingEditorSave = true;
+        _editorSaveTimer.Stop();
+        _editorSaveTimer.Start();
     }
 
     private void HighlightPriorityButtons(int priority)
@@ -372,15 +469,19 @@ public partial class MainFloatWindow : Window
     {
         if (_suppressEditEvents || _editingTask is null) return;
         _editingTask.Title = EditTitleBox.Text.Trim();
-        _vm.SaveTaskEdits(_editingTask, debounced: true);
+        ScheduleEditorSave();
     }
+
+    private void EditTitleBox_LostFocus(object sender, RoutedEventArgs e) => FlushPendingEditorSave();
 
     private void EditNotesBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_suppressEditEvents || _editingTask is null) return;
         _editingTask.Notes = string.IsNullOrWhiteSpace(EditNotesBox.Text) ? null : EditNotesBox.Text;
-        _vm.SaveTaskEdits(_editingTask, debounced: true);
+        ScheduleEditorSave();
     }
+
+    private void EditNotesBox_LostFocus(object sender, RoutedEventArgs e) => FlushPendingEditorSave();
 
     private void EditPrio_Click(object sender, RoutedEventArgs e)
     {
@@ -475,7 +576,18 @@ public partial class MainFloatWindow : Window
         }
     }
 
-    private void AddTagBtn_Click(object sender, RoutedEventArgs e)
+    private void AddTagBtn_Click(object sender, RoutedEventArgs e) => CreateAndAttachTag();
+
+    private void NewTagNameBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CreateAndAttachTag();
+            e.Handled = true;
+        }
+    }
+
+    private void CreateAndAttachTag()
     {
         var palette = new[] { "#D47A79", "#C6A66C", "#6DA982", "#6A94B8", "#9B86B8", "#727D8B" };
         var color = palette[_vm.AllTags.Count % palette.Length];
@@ -577,7 +689,18 @@ public partial class MainFloatWindow : Window
         _vm.SaveSettings(s);
     }
 
-    private async void LoginBtn_Click(object sender, RoutedEventArgs e)
+    private async void LoginBtn_Click(object sender, RoutedEventArgs e) => await PerformLoginAsync();
+
+    private async void PasswordBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await PerformLoginAsync();
+        }
+    }
+
+    private async Task PerformLoginAsync()
     {
         AuthMessageText.Text = "正在登录...";
         var (ok, msg) = await _sync.LoginAsync(ServerUrlBox.Text, UsernameBox.Text, PasswordBox.Password);
@@ -607,6 +730,7 @@ public partial class MainFloatWindow : Window
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
+        FlushPendingEditorSave();
         if (_vm.Settings.AutoHideOnBlur && _mode == FloatMode.Expanded && SettingsPanel.Visibility != Visibility.Visible)
         {
             ApplyMode(FloatMode.Docked);

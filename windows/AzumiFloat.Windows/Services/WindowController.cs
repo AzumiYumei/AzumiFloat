@@ -86,6 +86,12 @@ public sealed class WindowController : IDisposable
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
     }
 
+    public void EnsureActivatedForInput()
+    {
+        if (_allowActivation && _window.IsActive) return;
+        ActivateForEditing();
+    }
+
     public void ActivateForEditing()
     {
         _allowActivation = true;
@@ -114,22 +120,30 @@ public sealed class WindowController : IDisposable
         var workArea = GetCurrentMonitorWorkAreaDip();
         var side = (_window.Left + _window.Width / 2) < (workArea.Left + workArea.Width / 2) ? "Left" : "Right";
 
-        if (Math.Abs(_window.Left - workArea.Left) <= SnapThresholdPx)
+        if (_getMode() == FloatMode.Docked)
         {
-            _window.Left = workArea.Left + 8;
+            // Flush against left or right monitor edge
+            _window.Left = side == "Left" ? workArea.Left : workArea.Right - _window.Width;
         }
-        else if (Math.Abs((_window.Left + _window.Width) - workArea.Right) <= SnapThresholdPx)
+        else
         {
-            _window.Left = workArea.Right - _window.Width - 8;
-        }
+            if (Math.Abs(_window.Left - workArea.Left) <= SnapThresholdPx)
+            {
+                _window.Left = workArea.Left + 8;
+            }
+            else if (Math.Abs((_window.Left + _window.Width) - workArea.Right) <= SnapThresholdPx)
+            {
+                _window.Left = workArea.Right - _window.Width - 8;
+            }
 
-        if (Math.Abs(_window.Top - workArea.Top) <= SnapThresholdPx)
-        {
-            _window.Top = workArea.Top + 8;
-        }
-        else if (Math.Abs((_window.Top + _window.Height) - workArea.Bottom) <= SnapThresholdPx)
-        {
-            _window.Top = workArea.Bottom - _window.Height - 8;
+            if (Math.Abs(_window.Top - workArea.Top) <= SnapThresholdPx)
+            {
+                _window.Top = workArea.Top + 8;
+            }
+            else if (Math.Abs((_window.Top + _window.Height) - workArea.Bottom) <= SnapThresholdPx)
+            {
+                _window.Top = workArea.Bottom - _window.Height - 8;
+            }
         }
 
         // Clamp within monitor work area

@@ -167,6 +167,10 @@ public sealed class MainViewModel : NotifyBase
     public string DockedCountText => IncompleteCount > 99 ? "99+" : IncompleteCount.ToString();
     public string CompletedToggleText => ShowCompleted ? $"▾ 已完成 ({CompletedCount})" : $"▸ 已完成 ({CompletedCount})";
     public bool HasNoTasks => IncompleteTasks.Count == 0;
+    public bool HasNoCompactTasks => CompactTasks.Count == 0;
+    public bool IsTopMost => _settings.TopMost;
+    public SolidColorBrush TopMostBrush => BrushHelper.Get(_settings.TopMost ? ColorTokens.PriorityMedium : ColorTokens.TextSecondary);
+    public string TopMostLabel => _settings.TopMost ? "已置顶" : "置顶";
 
     public bool ShowCompleted
     {
@@ -324,6 +328,10 @@ public sealed class MainViewModel : NotifyBase
         }
 
         OnPropertyChanged(nameof(HasNoTasks));
+        OnPropertyChanged(nameof(HasNoCompactTasks));
+        OnPropertyChanged(nameof(IsTopMost));
+        OnPropertyChanged(nameof(TopMostBrush));
+        OnPropertyChanged(nameof(TopMostLabel));
         CountOrStateChanged?.Invoke();
     }
 
@@ -562,6 +570,9 @@ public sealed class MainViewModel : NotifyBase
         _settings = settings;
         _db.SaveSettings(settings);
         OnPropertyChanged(nameof(Settings));
+        OnPropertyChanged(nameof(IsTopMost));
+        OnPropertyChanged(nameof(TopMostBrush));
+        OnPropertyChanged(nameof(TopMostLabel));
         Reload();
 
         if (syncToServer && _sync.IsLoggedIn)

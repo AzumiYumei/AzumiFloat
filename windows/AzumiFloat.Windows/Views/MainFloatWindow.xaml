@@ -13,7 +13,9 @@
         ShowInTaskbar="False"
         Topmost="True"
         Closing="Window_Closing"
-        Deactivated="Window_Deactivated">
+        Deactivated="Window_Deactivated"
+        PreviewMouseDown="Window_PreviewMouseDown"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -64,7 +66,8 @@
 
                     <StackPanel Grid.Column="3" Orientation="Horizontal">
                         <Button x:Name="TopMostBtn"
-                                Content="置顶"
+                                Content="{Binding TopMostLabel}"
+                                Foreground="{Binding TopMostBrush}"
                                 Style="{StaticResource IconBtn}"
                                 FontSize="11"
                                 ToolTip="切换窗口置顶"
@@ -102,10 +105,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Margin="0,0,5,0"
-                                        Padding="0"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Cursor="Hand"
+                                        Style="{StaticResource BareBtn}"
                                         Click="TagFilter_Click"
                                         Tag="{Binding}">
                                     <Border Background="{Binding BackgroundBrush}"
@@ -170,24 +170,28 @@
                                         </Border.ContextMenu>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="32" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="34" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
 
-                                            <!-- Priority Strip (click to cycle priority) -->
+                                            <!-- Priority Strip (wider 8px hit target, 4px visual bar) -->
                                             <Border Grid.Column="0"
-                                                    Background="{Binding PriorityBrush}"
-                                                    CornerRadius="8,0,0,8"
+                                                    Background="Transparent"
+                                                    Cursor="Hand"
                                                     ToolTip="点击切换优先级"
                                                     MouseLeftButtonUp="PriorityStrip_MouseLeftButtonUp"
-                                                    Tag="{Binding Id}" />
+                                                    Tag="{Binding Id}">
+                                                <Border Width="4"
+                                                        HorizontalAlignment="Left"
+                                                        Background="{Binding PriorityBrush}"
+                                                        CornerRadius="8,0,0,8" />
+                                            </Border>
 
                                             <!-- Complete Checkbox -->
                                             <Button Grid.Column="1"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Cursor="Hand"
+                                                    Style="{StaticResource BareBtn}"
+                                                    Width="26" Height="26"
                                                     VerticalAlignment="Center"
                                                     HorizontalAlignment="Center"
                                                     Click="CompleteTask_Click"
@@ -329,7 +333,8 @@
                             <TextBlock Text="标题" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <TextBox x:Name="EditTitleBox"
                                      Style="{StaticResource DarkTextBox}"
-                                     TextChanged="EditTitleBox_TextChanged" />
+                                     TextChanged="EditTitleBox_TextChanged"
+                                     LostFocus="EditTitleBox_LostFocus" />
 
                             <TextBlock Text="优先级" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,10,0,4" />
                             <StackPanel Orientation="Horizontal">
@@ -356,7 +361,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox x:Name="NewTagNameBox" Style="{StaticResource DarkTextBox}" FontSize="12" Margin="0,0,6,0" />
+                                <TextBox x:Name="NewTagNameBox" Style="{StaticResource DarkTextBox}" FontSize="12" Margin="0,0,6,0" KeyDown="NewTagNameBox_KeyDown" />
                                 <Button Grid.Column="1" Content="+ 新标签" Style="{StaticResource FlatBtn}" FontSize="11.5" Click="AddTagBtn_Click" />
                             </Grid>
 
@@ -367,7 +372,8 @@
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
                                      VerticalContentAlignment="Top"
-                                     TextChanged="EditNotesBox_TextChanged" />
+                                     TextChanged="EditNotesBox_TextChanged"
+                                     LostFocus="EditNotesBox_LostFocus" />
 
                             <CheckBox x:Name="EditReminderEnabledBox"
                                       Content="启用到期提醒"
@@ -425,7 +431,7 @@
                             <TextBox x:Name="UsernameBox" Style="{StaticResource DarkTextBox}" FontSize="12" Margin="0,0,0,6" />
 
                             <TextBlock Text="密码" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
-                            <PasswordBox x:Name="PasswordBox" Style="{StaticResource DarkPasswordBox}" FontSize="12" Margin="0,0,0,8" />
+                            <PasswordBox x:Name="PasswordBox" Style="{StaticResource DarkPasswordBox}" FontSize="12" Margin="0,0,0,8" KeyDown="PasswordBox_KeyDown" />
 
                             <WrapPanel Margin="0,0,0,6">
                                 <Button Content="登录" Style="{StaticResource FlatBtn}" Margin="0,0,6,4" Click="LoginBtn_Click" />
@@ -488,10 +494,8 @@
                         </Grid.ColumnDefinitions>
 
                         <Button Grid.Column="0"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                Padding="4,0"
+                                Style="{StaticResource BareBtn}"
+                                Width="22" Height="22"
                                 ToolTip="{Binding QuickAddPriorityTooltip}"
                                 Click="QuickAddPriority_Click">
                             <Ellipse Width="9" Height="9" Fill="{Binding QuickAddPriorityBrush}" />
@@ -560,6 +564,13 @@
                     </StackPanel>
                 </Grid>
 
+                <TextBlock Text="全部已完成"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="12"
+                           HorizontalAlignment="Center"
+                           Margin="0,12,0,10"
+                           Visibility="{Binding HasNoCompactTasks, Converter={StaticResource BoolToVis}}" />
+
                 <ItemsControl ItemsSource="{Binding CompactTasks}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -567,23 +578,28 @@
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="7"
-                                    Margin="0,0,0,5">
+                                    Margin="0,0,0,5"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="CompactTaskRow_MouseLeftButtonUp"
+                                    Tag="{Binding}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="4" />
-                                        <ColumnDefinition Width="26" />
+                                        <ColumnDefinition Width="28" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0" Background="{Binding PriorityBrush}" CornerRadius="7,0,0,7" />
                                     <Button Grid.Column="1"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Cursor="Hand"
+                                            Style="{StaticResource BareBtn}"
+                                            Width="22" Height="22"
+                                            VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
                                             Click="CompleteTask_Click"
-                                            Tag="{Binding Id}">
+                                            Tag="{Binding Id}"
+                                            ToolTip="标记完成">
                                         <Border Width="13" Height="13" CornerRadius="4" BorderBrush="{Binding PriorityBrush}" BorderThickness="1.4" />
                                     </Button>
-                                    <StackPanel Grid.Column="2" Margin="0,5,8,5">
+                                    <StackPanel Grid.Column="2" Margin="2,5,8,5">
                                         <TextBlock Text="{Binding Title}"
                                                    Foreground="{StaticResource TextPrimaryBrush}"
                                                    FontSize="12.5"
@@ -610,8 +626,7 @@
                 CornerRadius="10"
                 Cursor="Hand"
                 MouseLeftButtonDown="DockedPill_MouseLeftButtonDown"
-                MouseLeftButtonUp="DockedPill_MouseLeftButtonUp"
-                ToolTip="点击展开 Azumi Float">
+                ToolTip="点击展开 Azumi Float（可拖动调整位置）">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <Ellipse Width="7" Height="7"
                          Fill="#D47A79"
